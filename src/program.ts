@@ -3,7 +3,7 @@ import { Command, InvalidArgumentError, Option } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
 import Conf from 'conf';
-import { Tuteliq, ChipPolicy, Detection, DocumentType, VerificationMode } from '@tuteliq/sdk';
+import { Tuteliq, AGE_SOURCES, ChipPolicy, Detection, DocumentType, VerificationMode } from '@tuteliq/sdk';
 import type {
   DetectionInput,
   DetectionName,
@@ -51,6 +51,14 @@ const formatRisk = formatLevel;
 
 function formatPercent(value: number): string {
   return chalk.cyan((value * 100).toFixed(0) + '%');
+}
+
+function parseNonNegativeNumber(value: string): number {
+  const n = Number(value);
+  if (value.trim() === '' || !Number.isFinite(n) || n < 0) {
+    throw new InvalidArgumentError('Must be a number, 0 or more.');
+  }
+  return n;
 }
 
 function parsePositiveInt(value: string): number {
@@ -155,7 +163,16 @@ program
   .description('Analyze conversation for grooming patterns')
   .requiredOption('-m, --messages <json>', 'Messages as JSON array: [{"role":"adult","content":"..."}]')
   .option('-a, --age <number>', 'Child age')
+  .addOption(choiceOption('--age-source <source>', 'How the child age is known (only with --age)', AGE_SOURCES))
+  .addOption(new Option('--first-contact-at <time>', 'When the participants first made contact: a date and time with a time zone, e.g. 2026-12-22T10:00:00Z')
+    .conflicts('firstContactElapsedSeconds'))
+  .addOption(new Option('--first-contact-elapsed-seconds <seconds>', 'Instead of --first-contact-at: seconds from first contact to the last message')
+    .argParser(parseNonNegativeNumber))
   .action(async (options) => {
+    if (options.ageSource && !options.age) {
+      console.error(chalk.red('Error:'), '--age-source needs --age.');
+      process.exit(1);
+    }
     const spinner = ora('Analyzing...').start();
     try {
       const client = getClient();
@@ -163,6 +180,9 @@ program
       const result = await client.detectGrooming({
         messages,
         childAge: options.age ? parseInt(options.age) : undefined,
+        ...(options.ageSource && { childAgeSource: asChoice(options.ageSource, AGE_SOURCES) }),
+        ...(options.firstContactAt && { firstContactAt: options.firstContactAt }),
+        ...(options.firstContactElapsedSeconds !== undefined && { firstContactElapsedSeconds: options.firstContactElapsedSeconds }),
       });
       spinner.stop();
 
