@@ -68,6 +68,8 @@ tuteliq unsafe "Text to check"  # alias
 # Detect grooming patterns in conversation
 tuteliq detect-grooming -m '[{"role":"adult","content":"..."},{"role":"child","content":"..."}]'
 tuteliq grooming -m '...' --age 12  # with child age
+tuteliq grooming -m '...' --age 12 --age-source verified  # how the age is known: verified, estimated, self_declared, unknown
+tuteliq grooming -m '...' --first-contact-at 2026-12-22T10:00:00Z  # when they first made contact (or --first-contact-elapsed-seconds)
 ```
 
 ### Analysis & Guidance

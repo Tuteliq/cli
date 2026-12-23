@@ -562,3 +562,53 @@ describe('whoami', () => {
     expect(stdout).toContain('Not logged in');
   });
 });
+
+describe('detect-grooming age source and first contact (api#1905)', () => {
+  const MESSAGES = JSON.stringify([{ role: 'adult', content: 'invented' }, { role: 'child', content: 'invented' }]);
+  const GROOMING = { grooming_risk: 'none', confidence: 0.9, risk_score: 0, flags: [], recommended_action: 'none' };
+
+  it('sends how the child age is known and when the participants first made contact', async () => {
+    const detect = stub('detectGrooming', GROOMING);
+
+    const r = await runCli(['grooming', '-m', MESSAGES, '--age', '12', '--age-source', 'verified', '--first-contact-at', '2026-12-22T10:00:00Z']);
+
+    expect(r.exitCode).toBeUndefined();
+    expect(detect).toHaveBeenCalledWith({
+      messages: JSON.parse(MESSAGES),
+      childAge: 12,
+      childAgeSource: 'verified',
+      firstContactAt: '2026-12-22T10:00:00Z',
+    });
+  });
+
+  it('sends the seconds since first contact, zero included', async () => {
+    const detect = stub('detectGrooming', GROOMING);
+
+    await runCli(['grooming', '-m', MESSAGES, '--first-contact-elapsed-seconds', '0']);
+
+    expect(detect).toHaveBeenCalledWith({ messages: JSON.parse(MESSAGES), firstContactElapsedSeconds: 0 });
+  });
+
+  it('sends none of them when no flag is given', async () => {
+    const detect = stub('detectGrooming', GROOMING);
+
+    await runCli(['grooming', '-m', MESSAGES, '--age', '12']);
+
+    expect(detect).toHaveBeenCalledWith({ messages: JSON.parse(MESSAGES), childAge: 12 });
+  });
+
+  it.each([
+    ['an unknown age source', ['--age', '12', '--age-source', 'guessed'], 'Allowed choices are verified, estimated, self_declared, unknown'],
+    ['an age source without an age', ['--age-source', 'verified'], '--age-source needs --age'],
+    ['both first contact flags', ['--first-contact-at', '2026-12-22T10:00:00Z', '--first-contact-elapsed-seconds', '60'], 'cannot be used with'],
+    ['negative elapsed seconds', ['--first-contact-elapsed-seconds=-1'], 'Must be a number, 0 or more'],
+  ])('rejects %s before calling the API', async (_name, flags, message) => {
+    const detect = stub('detectGrooming', GROOMING);
+
+    const r = await runCli(['grooming', '-m', MESSAGES, ...(flags as string[])]);
+
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain(message);
+    expect(detect).not.toHaveBeenCalled();
+  });
+});
